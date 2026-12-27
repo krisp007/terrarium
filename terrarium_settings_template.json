@@ -216,7 +216,7 @@
   "orchid_dripper": {
     "enabled": true,
     "auto_mode": true,
-    "cycle_minutes": 90,
+    "cycle_minutes": 200,
     "duration_seconds": 180
   },
   "safety": {
