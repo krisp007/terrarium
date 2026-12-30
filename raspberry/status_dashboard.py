@@ -16,10 +16,18 @@ from typing import Any, Dict, Optional
 class StatusStore:
     """Thread-safe snapshot of the latest system and hardware status."""
 
-    def __init__(self, history_path: str = "terrarium_history.db", max_history: int = 5000) -> None:
+    def __init__(
+        self,
+        history_path: str = "terrarium_history.db",
+        max_history: int = 5000,
+        settings_path: Optional[str] = None,
+    ) -> None:
         self._lock = threading.Lock()
         self.history_path = history_path
         self.max_history = max_history
+        self.settings_path = Path(
+            settings_path or os.getenv("TERRARIUM_SETTINGS_FILE", "terrarium_settings_template.json")
+        )
         self._database = sqlite3.connect(history_path, check_same_thread=False)
         self._database.execute(
             "CREATE TABLE IF NOT EXISTS history ("
@@ -108,6 +116,23 @@ class StatusStore:
             schedule_file.write("\n")
         temporary_path.replace(path)
         return document
+
+    def settings(self) -> Dict[str, Any]:
+        with self.settings_path.open("r", encoding="utf-8") as settings_file:
+            payload = json.load(settings_file)
+        if not isinstance(payload, dict):
+            raise ValueError("settings must be an object")
+        return payload
+
+    def save_settings(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = self.settings_path.with_suffix(f"{self.settings_path.suffix}.tmp")
+        document = dict(payload)
+        with temporary_path.open("w", encoding="utf-8") as settings_file:
+            json.dump(document, settings_file, indent=2)
+            settings_file.write("\n")
+        temporary_path.replace(self.settings_path)
+        return {"settings": document, "storage": "local", "updated_at": time.time()}
 
 
 HTML = """<!doctype html>
@@ -386,6 +411,7 @@ window.setInterval(refresh,3000);
 class DashboardHandler(BaseHTTPRequestHandler):
     store: StatusStore
     override_callback: Any = None
+    settings_callback: Any = None
 
     def do_GET(self) -> None:
         parsed_path = urlparse(self.path)
@@ -396,6 +422,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             content_type = "application/json"
         elif parsed_path.path == "/api/schedule":
             body = json.dumps(self.store.schedule()).encode("utf-8")
+            content_type = "application/json"
+        elif parsed_path.path == "/api/settings":
+            try:
+                body = json.dumps({"settings": self.store.settings(), "storage": "local"}).encode("utf-8")
+            except (OSError, json.JSONDecodeError, ValueError) as error:
+                self.send_error(503, f"Settings unavailable: {error}")
+                return
             content_type = "application/json"
         elif parsed_path.path == "/api/status":
             body = json.dumps(self.store.snapshot()).encode("utf-8")
@@ -414,6 +447,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_PUT(self) -> None:
+        if self.path == "/api/settings":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("settings must be an object")
+                result = self.store.save_settings(payload)
+                if self.settings_callback is not None:
+                    self.settings_callback(payload)
+                body = json.dumps(result).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (ValueError, json.JSONDecodeError):
+                self.send_error(400, "Invalid settings payload")
+            except Exception:
+                self.log_error("Failed to apply terrarium settings")
+                self.send_error(500, "Could not apply terrarium settings")
+            return
         if self.path != "/api/schedule":
             self.send_error(404)
             return
@@ -455,8 +510,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return
 
 
-def start_dashboard(store: StatusStore, host: str = "0.0.0.0", port: int = 8080, override_callback: Any = None) -> ThreadingHTTPServer:
-    handler = type("TerrariumDashboardHandler", (DashboardHandler,), {"store": store, "override_callback": override_callback})
+def start_dashboard(
+    store: StatusStore,
+    host: str = "0.0.0.0",
+    port: int = 8080,
+    override_callback: Any = None,
+    settings_callback: Any = None,
+) -> ThreadingHTTPServer:
+    handler = type(
+        "TerrariumDashboardHandler",
+        (DashboardHandler,),
+        {
+            "store": store,
+            "override_callback": override_callback,
+            "settings_callback": settings_callback,
+        },
+    )
     server = ThreadingHTTPServer((host, port), handler)
     threading.Thread(target=server.serve_forever, name="status-dashboard", daemon=True).start()
     return server

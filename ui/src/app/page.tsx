@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { Activity, Wifi, WifiOff } from "lucide-react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-type View = "dashboard" | "schedule" | "overrides";
+type View = "dashboard" | "schedule" | "settings" | "overrides";
 type Season = "dry" | "rainy";
+type SettingValue = string | number | boolean | null | SettingValue[] | { [key: string]: SettingValue };
+type Settings = { [key: string]: SettingValue };
 type Profile = {
   season: Season;
   tempDay: [number, number];
@@ -84,6 +86,126 @@ function ScheduleView({ month, setMonth }: { month: number; setMonth: (month: nu
     <div className="profile-grid"><div className="column"><h3>♨ Temperature Settings</h3><RangeCard label="☼ Day Range" values={profile.tempDay} unit="°C" min={10} max={40} editing={editing} onChange={(value) => update("tempDay", value)} /><RangeCard label="☾ Night Range" values={profile.tempNight} unit="°C" min={10} max={40} editing={editing} onChange={(value) => update("tempNight", value)} /><RangeCard label="Soil Moisture Target" values={profile.soil} unit="%" editing={editing} onChange={(value) => update("soil", value)} /><h3>♧ Humidity Settings</h3><RangeCard label="☼ Day Range" values={profile.humidityDay} unit="%" editing={editing} onChange={(value) => update("humidityDay", value)} /><RangeCard label="☾ Night Range" values={profile.humidityNight} unit="%" editing={editing} onChange={(value) => update("humidityNight", value)} /></div>
       <div className="column"><h3>✦ LED Dimming</h3><div className="led-grid">{["LED 1", "LED 2", "LED 3", "LED 4"].map((label, index) => <label className="slider-card" key={label}><span>{label}<b>{profile.led[index]}%</b></span><input type="range" min="0" max="100" value={profile.led[index]} onChange={(event) => updateLed(index, Number(event.target.value))} disabled={!editing} /></label>)}</div><label className="checkbox-row"><input type="checkbox" checked={profile.rainSimulation} onChange={(event) => update("rainSimulation", event.target.checked)} disabled={!editing} /> Rain simulation mode</label><h3>◷ Schedule</h3><div className="schedule-fields"><label>Sunrise<input type="time" value={profile.sunrise} onChange={(event) => update("sunrise", event.target.value)} disabled={!editing} /></label><label>Sunset<input type="time" value={profile.sunset} onChange={(event) => update("sunset", event.target.value)} disabled={!editing} /></label></div></div>
       <div className="column"><h3>≋ Fan Speed Profiles</h3>{([["Day Speed", "fanDay"], ["Night Speed", "fanNight"], ["High Humidity Boost", "humidityBoost"]] as const).map(([label, key]) => <label className="slider-card" key={key}><span>{label}<b>{profile[key]}%</b></span><input type="range" min="0" max="100" value={profile[key]} onChange={(event) => update(key, Number(event.target.value))} disabled={!editing} /></label>)}<h3>≋ Misting Settings</h3><div className="mini-grid"><label><span>Mist Frequency</span>{editing ? <input className="number-input" type="number" min="1" value={profile.mistFrequency} onChange={(event) => update("mistFrequency", Number(event.target.value))} /> : <strong>{profile.mistFrequency} min</strong>}</label><label><span>Mist Duration</span>{editing ? <input className="number-input" type="number" min="1" value={profile.mistDuration} onChange={(event) => update("mistDuration", Number(event.target.value))} /> : <strong>{profile.mistDuration} sec</strong>}</label><label><span>Atomizer Frequency</span>{editing ? <input className="number-input" type="number" min="1" value={profile.atomizerFrequency} onChange={(event) => update("atomizerFrequency", Number(event.target.value))} /> : <strong>{profile.atomizerFrequency} min</strong>}</label><label><span>Atomizer Duration</span>{editing ? <input className="number-input" type="number" min="1" value={profile.atomizerDuration} onChange={(event) => update("atomizerDuration", Number(event.target.value))} /> : <strong>{profile.atomizerDuration} sec</strong>}</label></div></div></div>
+  </div>;
+}
+
+function settingLabel(key: string): string {
+  return key.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function updateSettingAtPath(settings: SettingValue, path: (string | number)[], value: SettingValue): SettingValue {
+  const [key, ...remaining] = path;
+  if (key === undefined) return value;
+  if (Array.isArray(settings) && typeof key === "number") {
+    const copy = [...settings];
+    copy[key] = remaining.length === 0 ? value : updateSettingAtPath(copy[key], remaining, value);
+    return copy;
+  }
+  if (settings !== null && typeof settings === "object" && !Array.isArray(settings) && typeof key === "string") {
+    return {
+      ...settings,
+      [key]: remaining.length === 0 ? value : updateSettingAtPath(settings[key], remaining, value),
+    };
+  }
+  return settings;
+}
+
+function SettingField({
+  name,
+  value,
+  path,
+  editing,
+  onChange,
+}: {
+  name: string;
+  value: SettingValue;
+  path: (string | number)[];
+  editing: boolean;
+  onChange: (path: (string | number)[], value: SettingValue) => void;
+}) {
+  if (Array.isArray(value)) {
+    return <details className="settings-group">
+      <summary>{settingLabel(name)} <span>{value.length} items</span></summary>
+      <div className="settings-children">{value.map((item, index) => <SettingField key={path.concat(index).join(".")} name={`Item ${index + 1}`} value={item} path={path.concat(index)} editing={editing} onChange={onChange} />)}</div>
+    </details>;
+  }
+  if (value !== null && typeof value === "object") {
+    return <details className="settings-group" open={path.length === 1}>
+      <summary>{settingLabel(name)}</summary>
+      <div className="settings-children">{Object.entries(value).map(([key, child]) => <SettingField key={path.concat(key).join(".")} name={key} value={child} path={path.concat(key)} editing={editing} onChange={onChange} />)}</div>
+    </details>;
+  }
+  if (typeof value === "boolean") {
+    return <label className="settings-field"><span>{settingLabel(name)}</span><input type="checkbox" checked={value} disabled={!editing} onChange={(event) => onChange(path, event.target.checked)} /></label>;
+  }
+  if (typeof value === "number") {
+    return <label className="settings-field"><span>{settingLabel(name)}</span><input type="number" step="any" value={value} disabled={!editing} onChange={(event) => {
+      const nextValue = Number(event.target.value);
+      if (event.target.value !== "" && Number.isFinite(nextValue)) onChange(path, nextValue);
+    }} /></label>;
+  }
+  return <label className="settings-field"><span>{settingLabel(name)}</span><input type={typeof value === "string" && /^\d{2}:\d{2}$/.test(value) ? "time" : "text"} value={value ?? ""} disabled={!editing} onChange={(event) => onChange(path, event.target.value)} /></label>;
+}
+
+function SettingsView() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/settings", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json() as { settings?: Settings; error?: string };
+        if (!response.ok || !payload.settings) throw new Error(payload.error ?? "Could not load settings from the Raspberry Pi");
+        setSettings(payload.settings);
+      })
+      .catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Could not load settings"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const update = (path: (string | number)[], value: SettingValue) => {
+    setDraft((current) => current ? updateSettingAtPath(current, path, value) as Settings : current);
+    setMessage("");
+  };
+  const save = async () => {
+    if (!draft) return;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      });
+      const payload = await response.json() as { settings?: Settings; error?: string };
+      if (!response.ok || !payload.settings) throw new Error(payload.error ?? "Could not save settings");
+      setSettings(payload.settings);
+      setDraft(null);
+      setEditing(false);
+      setMessage("Settings saved on the Raspberry Pi and applied to the live climate controller.");
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <div className="settings-workspace">
+    <section className="settings-intro">
+      <div><span className="section-kicker">Live configuration</span><h2>Terrarium settings</h2><p>Changes are stored in the Pi settings file and immediately passed to the climate controller.</p></div>
+      <div className="settings-actions">{editing ? <>
+        <button className="button settings-cancel" onClick={() => { setDraft(null); setEditing(false); setError(""); }}>Cancel</button>
+        <button className="button settings-save" disabled={saving || !draft} onClick={() => void save()}>{saving ? "Saving..." : "Save settings"}</button>
+      </> : <button className="button settings-save" disabled={loading || !settings} onClick={() => { setDraft(settings ? JSON.parse(JSON.stringify(settings)) as Settings : null); setEditing(true); setError(""); setMessage(""); }}>Edit settings</button>}</div>
+    </section>
+    {message && <p className="settings-message" role="status">{message}</p>}
+    {error && <p className="settings-error" role="alert">{error}</p>}
+    {loading ? <p className="settings-state">Loading settings from the Raspberry Pi...</p> : settings && (editing ? draft : settings) ? <div className="settings-sections">{Object.entries((editing ? draft : settings) as Settings).map(([key, value]) => <SettingField key={key} name={key} value={value} path={[key]} editing={editing} onChange={update} />)}</div> : !error && <p className="settings-state">No settings are available.</p>}
   </div>;
 }
 
@@ -232,7 +354,7 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, []);
   const clockText = now ? now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "--:--";
-  const pageTitle = view === "dashboard" ? "Live dashboard" : view === "schedule" ? "Yearly climate planning" : "Manual actor control";
-  const pageDescription = view === "dashboard" ? "Real-time terrarium monitoring and actuator status." : view === "schedule" ? "Configure every month to match the seasonal rhythm." : "Override fans, lighting, pumps and climate actors individually.";
-  return <main className="shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">◒</span><div><h1>Terrarium</h1><p>Climate Control</p></div></div><nav className="nav"><button className={view === "dashboard" ? "active" : ""} onClick={() => setView("dashboard")}>⌂ <span>Dashboard</span></button><button className={view === "schedule" ? "active" : ""} onClick={() => setView("schedule")}>▦ <span>Seasonal Schedule</span></button><button className={view === "overrides" ? "active" : ""} onClick={() => setView("overrides")}>⚙ <span>Actor Overrides</span>{actors.some((actor) => actor.mode === "manual") && <b>{actors.filter((actor) => actor.mode === "manual").length}</b>}</button></nav><div className="sidebar-footer"><span className="live-dot" /> System online<br /><small>Last sync {clockText}</small></div></aside><section className="main"><header className="topbar"><div><span className="eyebrow">Terrarium control center</span><h1>{pageTitle}</h1><p>{pageDescription}</p></div><time className="clock">{clockText}<small> Local time</small></time></header>{view === "dashboard" ? <DashboardView actors={actors} status={status} history={history} /> : view === "schedule" ? <ScheduleView month={month} setMonth={setMonth} /> : <OverridesView actors={actors} setActors={setActors} />}</section></main>;
+  const pageTitle = view === "dashboard" ? "Live dashboard" : view === "schedule" ? "Yearly climate planning" : view === "settings" ? "Terrarium settings" : "Manual actor control";
+  const pageDescription = view === "dashboard" ? "Real-time terrarium monitoring and actuator status." : view === "schedule" ? "Configure every month to match the seasonal rhythm." : view === "settings" ? "Adjust the full climate configuration and apply it to the Raspberry Pi." : "Override fans, lighting, pumps and climate actors individually.";
+  return <main className="shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">◒</span><div><h1>Terrarium</h1><p>Climate Control</p></div></div><nav className="nav"><button className={view === "dashboard" ? "active" : ""} onClick={() => setView("dashboard")}>⌂ <span>Dashboard</span></button><button className={view === "schedule" ? "active" : ""} onClick={() => setView("schedule")}>▦ <span>Seasonal Schedule</span></button><button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}>⚙ <span>Terrarium Settings</span></button><button className={view === "overrides" ? "active" : ""} onClick={() => setView("overrides")}>⚡ <span>Actor Overrides</span>{actors.some((actor) => actor.mode === "manual") && <b>{actors.filter((actor) => actor.mode === "manual").length}</b>}</button></nav><div className="sidebar-footer"><span className="live-dot" /> System online<br /><small>Last sync {clockText}</small></div></aside><section className="main"><header className="topbar"><div><span className="eyebrow">Terrarium control center</span><h1>{pageTitle}</h1><p>{pageDescription}</p></div><time className="clock">{clockText}<small> Local time</small></time></header>{view === "dashboard" ? <DashboardView actors={actors} status={status} history={history} /> : view === "schedule" ? <ScheduleView month={month} setMonth={setMonth} /> : view === "settings" ? <SettingsView /> : <OverridesView actors={actors} setActors={setActors} />}</section></main>;
 }

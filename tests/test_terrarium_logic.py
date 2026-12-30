@@ -872,6 +872,33 @@ class TerrariumLogicTests(unittest.TestCase):
         self.assertEqual(output_payloads[-1], {"do11": "ON"})
         service.stop()
 
+    def test_ui_settings_update_live_logic_and_republish_current_commands(self):
+        class FakeClient:
+            def __init__(self):
+                self.published = []
+
+            def publish(self, topic, payload):
+                self.published.append((topic, payload))
+                return type("PublishResult", (), {"rc": 0})()
+
+            def disconnect(self):
+                return None
+
+        client = FakeClient()
+        service = TerrariumMQTTService("example.local", client_factory=lambda: client)
+
+        result = service.apply_settings({
+            "schedule": {"sunrise": "06:30", "sunset": "18:30"},
+            "safety": {"sensor_stale_timeout_sec": 120, "no_heartbeat_timeout_sec": 240},
+        })
+
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(service.status.snapshot()["climate"]["sunrise"], "06:30")
+        self.assertEqual(service.controller.logic.sensor_stale_timeout_seconds, 120)
+        published_topics = {topic for topic, _payload in client.published}
+        self.assertTrue({"esp32/cmd/fans", "esp32/cmd/lights", "moxa/cmd/output"}.issubset(published_topics))
+        service.stop()
+
     def test_periodic_climate_tick_turns_rain_off_after_one_minute(self):
         class FakeClient:
             def __init__(self):

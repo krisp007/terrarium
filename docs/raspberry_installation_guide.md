@@ -340,8 +340,17 @@ http://127.0.0.1:8080
 
 De weergave toont de gemiddelde luchttemperatuur en luchtvochtigheid. Chromium
 start in kioskmodus wanneer de Labwc-desktopsessie start. De volledige JSON-
-status voor de Next.js-app op een pc blijft beschikbaar via
+status blijft beschikbaar via
 `http://192.168.24.166:8080/api/status`.
+
+### Next.js UI hosten op de Pi
+
+De productie-UI kan naast de regelengine als aparte Node.js-service draaien.
+Installeer Node.js 20+, bouw de standalone-app op de Pi en activeer de
+systemd-unit volgens [ui/README.md](../ui/README.md). De UI is daarna bereikbaar
+op `http://192.168.24.166:3000`; de Next.js-API gebruikt intern de Pi-controller
+op `127.0.0.1:8080`. De eerste build belast de Pi tijdelijk meer dan het
+normale draaien.
 
 De meet- en commandogeschiedenis wordt lokaal opgeslagen in:
 
@@ -368,10 +377,10 @@ en de laatst ontvangen sensor-/Moxa-status. Een stroomonderbreking van 11:00
 tot 17:00 wordt dus behandeld als een herstart om 17:00; de Pi probeert geen
 gemiste schakelmomenten achteraf uit te voeren.
 
-De ventilatorinstellingen worden bij het starten geladen uit
-`terrarium_settings_template.json`. Een UI kan later een aangepast profiel
-opslaan en via `TERRARIUM_SETTINGS_FILE` laten gebruiken zonder de regelengine
-te wijzigen.
+De klimaatinstellingen worden bij het starten geladen uit
+`TERRARIUM_SETTINGS_FILE` (standaard `terrarium_settings_template.json`). De
+Terrarium Settings-UI kan dit bestand op de Pi aanpassen en wijzigingen direct
+aan de draaiende regelengine doorgeven.
 
 ```bash
 pip list | grep azure

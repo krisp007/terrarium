@@ -1,0 +1,159 @@
+.settings-workspace {
+  display: grid;
+  gap: 16px;
+}
+
+.settings-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 25px;
+  border: 1px solid #cdddec;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.settings-intro h2 {
+  margin: 5px 0;
+  font: 600 23px 'Space Grotesk', sans-serif;
+}
+
+.settings-intro p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.button.settings-save {
+  background: var(--green);
+  color: #fff;
+}
+
+.button.settings-save:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.button.settings-cancel {
+  background: #eef2f6;
+  color: var(--ink);
+}
+
+.settings-sections {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-group {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.settings-group summary {
+  display: flex;
+  justify-content: space-between;
+  padding: 15px 17px;
+  color: var(--ink);
+  cursor: pointer;
+  font: 600 14px 'Space Grotesk', sans-serif;
+}
+
+.settings-group summary span {
+  color: var(--muted);
+  font: 400 12px 'DM Sans', sans-serif;
+}
+
+.settings-children {
+  display: grid;
+  gap: 8px;
+  padding: 0 14px 14px;
+}
+
+.settings-children .settings-group {
+  background: #f8fafc;
+}
+
+.settings-children .settings-group summary {
+  padding: 12px;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 13px;
+}
+
+.settings-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #f7f9fc;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settings-field input:not([type=checkbox]) {
+  width: min(290px, 55%);
+  min-width: 120px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: 13px 'DM Sans', sans-serif;
+}
+
+.settings-field input[type=checkbox] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+
+.settings-field input:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+}
+
+.settings-message,
+.settings-error,
+.settings-state {
+  margin: 0;
+  padding: 12px 15px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.settings-message {
+  background: #e8f6ee;
+  color: #137344;
+}
+
+.settings-error {
+  background: #fff0ed;
+  color: #a3352e;
+}
+
+.settings-state {
+  color: var(--muted);
+  background: #fff;
+}
+
+@media (max-width: 650px) {
+  .settings-intro {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .settings-actions {
+    width: 100%;
+  }
+}

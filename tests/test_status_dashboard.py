@@ -3,7 +3,7 @@ import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from raspberry.status_dashboard import DashboardHandler, StatusStore
 
@@ -11,11 +11,22 @@ from raspberry.status_dashboard import DashboardHandler, StatusStore
 class StatusDashboardTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
-        self.store = StatusStore(f"{self.temporary_directory.name}/history.db")
+        self.settings_path = f"{self.temporary_directory.name}/settings.json"
+        with open(self.settings_path, "w", encoding="utf-8") as settings_file:
+            json.dump({"schedule": {"sunrise": "07:00"}}, settings_file)
+        self.applied_settings = []
+        self.store = StatusStore(
+            f"{self.temporary_directory.name}/history.db",
+            settings_path=self.settings_path,
+        )
         handler = type(
             "TestDashboardHandler",
             (DashboardHandler,),
-            {"store": self.store, "override_callback": None},
+            {
+                "store": self.store,
+                "override_callback": None,
+                "settings_callback": self.applied_settings.append,
+            },
         )
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -85,6 +96,26 @@ class StatusDashboardTests(unittest.TestCase):
             status = json.load(response)
 
         self.assertEqual(status["esp32"]["sensors"]["temperature_top"], 24.5)
+
+    def test_settings_api_reads_persisted_settings_and_applies_updates(self):
+        with urlopen(f"{self.base_url}/api/settings") as response:
+            payload = json.load(response)
+        self.assertEqual(payload["settings"]["schedule"]["sunrise"], "07:00")
+
+        updated_settings = {"schedule": {"sunrise": "06:30"}, "safety": {"alarm_enabled": True}}
+        request = Request(
+            f"{self.base_url}/api/settings",
+            data=json.dumps(updated_settings).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="PUT",
+        )
+        with urlopen(request) as response:
+            result = json.load(response)
+
+        self.assertEqual(result["settings"], updated_settings)
+        self.assertEqual(self.applied_settings, [updated_settings])
+        with open(self.settings_path, "r", encoding="utf-8") as settings_file:
+            self.assertEqual(json.load(settings_file), updated_settings)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import "./settings.css";
 
 :root { --ink:#24334d; --muted:#71809a; --line:#dce5f0; --paper:#f7f9fc; --panel:#fff; --orange:#ff7627; --blue:#4a88f5; --gold:#e89a16; --green:#18b47c; }
 * { box-sizing:border-box; }

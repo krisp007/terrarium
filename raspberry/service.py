@@ -34,6 +34,7 @@ class TerrariumMQTTService:
         settings: Optional[dict[str, object]] = None,
         status_port: Optional[int] = None,
         client_factory: Optional[Callable[[], Any]] = None,
+        settings_path: Optional[str] = None,
     ) -> None:
         self.broker = broker
         self.port = port
@@ -53,7 +54,7 @@ class TerrariumMQTTService:
                 self._on_message,
                 port=os.getenv("TERRARIUM_ESP32_PORT") or None,
             )
-        self.status = StatusStore()
+        self.status = StatusStore(settings_path=settings_path)
         self.status_server = None
         self._pump_scheduler_stop = threading.Event()
         self._pump_scheduler_thread: Optional[threading.Thread] = None
@@ -119,6 +120,21 @@ class TerrariumMQTTService:
         result = self.controller.apply_override(payload)
         result["mode"] = "manual"
         return result
+
+    def apply_settings(self, settings: dict[str, object]) -> dict[str, str]:
+        """Persisted UI settings update the live rules and current outputs."""
+        self.controller.update_settings(settings)
+        now = datetime.now()
+        current_time = now.strftime("%H:%M")
+        self._publish("esp32/cmd/fans", self.controller.logic.evaluate_fan_command(climate_time=now))
+        self._publish("esp32/cmd/lights", self.controller.logic.evaluate_light_command(current_time))
+        outputs = {
+            **self.controller.logic.evaluate_moxa_light_outputs(current_time),
+            **self.controller.logic.evaluate_moxa_outputs(now=now, allow_random_rain=False),
+        }
+        self._publish("moxa/cmd/output", self.controller.apply_output_overrides(outputs))
+        self._refresh_dashboard_status(now.timestamp())
+        return {"status": "applied"}
 
     def _on_connect(self, client: Any, userdata: Any, flags: Any, rc: int) -> None:
         if rc != MQTT_SUCCESS:
@@ -380,6 +396,7 @@ class TerrariumMQTTService:
             self.status,
             port=self.status_port,
             override_callback=self.apply_override,
+            settings_callback=self.apply_settings,
         )
         if self.serial_bridge is not None:
             self.serial_bridge.start()
@@ -419,6 +436,7 @@ def main() -> None:
         args.port,
         settings=settings,
         client_factory=mqtt.Client,
+        settings_path=args.settings,
     ).run()
 
 

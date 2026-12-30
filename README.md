@@ -88,7 +88,7 @@ Deze documentatie is een werkdocument voor de eerste bouw- en testfase. Houd de 
 
 ## Settings template
 
-Het project bevat een default configuratiebestand voor de klimaatsimulatie en latere UI-editing:
+Het project bevat de default configuratie voor de klimaatsimulatie:
 
 - [terrarium_settings_template.json](terrarium_settings_template.json)
 
@@ -98,7 +98,7 @@ Deze template bevat:
 - zon op / zon onder
 - seizoeninstellingen (droog / nat)
 - veiligheidsregels en actuators
-- waarden die later door een UI kunnen worden aangepast zonder de logica te wijzigen
+- waarden die via **Terrarium Settings** in de Next.js UI kunnen worden aangepast en direct op de Raspberry Pi worden toegepast
 
 ## Status UI
 
@@ -114,10 +114,13 @@ De volledige machineleesbare status blijft beschikbaar op
 
 ## Next.js UI
 
-De nieuwe webinterface staat in [ui](ui) en gebruikt Next.js. Ontwikkel deze
-app op een pc; de Raspberry Pi blijft de klimaatcontroller en levert de
-status-API. Stel `TERRARIUM_PI_URL` in op het IP-adres van de Pi voordat je de
-Next.js-server start.
+De nieuwe webinterface staat in [ui](ui) en gebruikt Next.js. Tijdens
+ontwikkeling kun je deze app op een pc draaien; voor productie kan hij ook als
+systemd-service op de Pi draaien. Gebruik **Terrarium Settings** om de volledige
+configuratie aan te passen; opslaan schrijft naar `TERRARIUM_SETTINGS_FILE` op de
+Pi en past de wijzigingen direct toe. De Pi-hosting gebruikt de lokale status-
+API op `127.0.0.1:8080` en serveert de UI op poort 3000. Zie [de UI-installatie-instructies](ui/README.md)
+voor build- en servicecommando's.
 
 Starten op een machine met Node.js 20+:
 
