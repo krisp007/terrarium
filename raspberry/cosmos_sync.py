@@ -9,6 +9,7 @@ import time
 import argparse
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
+from urllib.request import urlopen
 
 
 class CosmosHistorySync:
@@ -61,6 +62,20 @@ class CosmosHistorySync:
         if source.startswith("alert"):
             return "alerts"
         return "device_status"
+
+    def upload_status(self, status: dict[str, Any]) -> None:
+        """Overwrite the single current-state document read by the cloud dashboard."""
+        now = time.time()
+        document = {
+            "id": f"status-{self.device_id}",
+            "deviceId": self.device_id,
+            "timestamp": now,
+            "timestampIso": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
+            "source": "status_snapshot",
+            "values": status,
+        }
+        database = self._get_client().get_database_client(self.database_name)
+        database.get_container_client("device_status").upsert_item(document)
 
     def sync_once(self, limit: Optional[int] = None, latest: bool = False) -> int:
         """Upload records since the checkpoint or a bounded latest batch."""
@@ -138,7 +153,14 @@ def main() -> None:
         help="resume from the last confirmed record instead of selecting the newest records",
     )
     args = parser.parse_args()
-    uploaded = CosmosHistorySync(database_path=args.database).sync_once(
+    sync = CosmosHistorySync(database_path=args.database)
+    status_url = f"http://127.0.0.1:{os.getenv('TERRARIUM_STATUS_PORT', '8080')}/api/status"
+    try:
+        with urlopen(status_url, timeout=10) as response:
+            sync.upload_status(json.load(response))
+    except Exception as error:  # history must still sync when the logic service is down
+        print(f"Status upload skipped: {error}")
+    uploaded = sync.sync_once(
         args.limit,
         latest=not args.from_checkpoint,
     )

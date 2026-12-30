@@ -35,6 +35,10 @@ So Azure should not replace that controller. Azure should only provide:
 
 - rg-terrarium-prod
 
+> **Update:** the dashboard is hosted on Azure App Service and reads Cosmos DB
+> directly; follow [ui/README.md](../ui/README.md). The Static Web App and
+> Function App below are not needed for it.
+
 ### Static Web App
 
 - swa-terrarium-ui

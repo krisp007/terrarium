@@ -24,7 +24,6 @@ button { font:inherit; }
 .bottom-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:20px}.bottom-grid .trend-card{padding:20px 21px 14px}.trend-heading{display:flex;justify-content:space-between;align-items:center}.bottom-grid .mini-chart{height:126px;margin-top:10px}.history-strip{display:flex;gap:14px;align-items:center;margin-top:20px;color:#7b8ba1;font-size:11px}.history-strip span{padding:5px 9px;border-radius:5px;background:#eef3f8}
 @media(max-width:850px){.dashboard{padding:8px 14px 25px}.middle-grid{grid-template-columns:1fr}.side-stack{grid-template-columns:1fr 1fr}.large-chart{gap:0}}
 @media(max-width:600px){.metric-row,.bottom-grid{grid-template-columns:1fr}.dashboard-header{align-items:flex-start;gap:10px}.connection-list{gap:10px;flex-direction:column}.metric-card{min-height:139px}.large-chart{grid-template-columns:1fr}.large-chart .trend-card:nth-child(2){display:none}.side-stack{grid-template-columns:1fr}.history-strip{flex-wrap:wrap}}
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 :root { --ink:#16221b; --muted:#66766c; --line:#dbe4dc; --paper:#f3f6f1; --panel:#fff; --green:#168451; --teal:#087f87; --amber:#d57925; --red:#ba3e38; }
 * { box-sizing:border-box; }

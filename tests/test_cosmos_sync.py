@@ -31,6 +31,17 @@ class FakeClient:
 
 
 class CosmosHistorySyncTests(unittest.TestCase):
+    def test_status_upload_overwrites_one_document(self):
+        client = FakeClient()
+        sync = CosmosHistorySync("unused.db", client=client, device_id="pi")
+
+        sync.upload_status({"climate": {"season": "dry"}})
+        sync.upload_status({"climate": {"season": "rainy"}})
+
+        items = client.database.containers["device_status"].items
+        self.assertEqual({item["id"] for item in items}, {"status-pi"})
+        self.assertEqual(items[-1]["values"]["climate"]["season"], "rainy")
+
     def test_sync_is_resumable_and_routes_history(self):
         with tempfile.NamedTemporaryFile() as database_file:
             connection = sqlite3.connect(database_file.name)

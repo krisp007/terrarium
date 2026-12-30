@@ -6,6 +6,8 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 
 type HistoryItem = { timestamp: number; source: string; values: Record<string, unknown> };
 type RuntimeStatus = {
+  updatedAt?: number;
+  stale?: boolean;
   service?: { status?: string };
   mqtt?: { status?: string };
   esp32?: { status?: string; sensors?: Record<string, number | null> };
@@ -80,7 +82,6 @@ function DashboardView({ status, history }: { status: RuntimeStatus; history: Hi
 
 export default function Home() {
   const [now, setNow] = useState<Date | null>(null);
-  const [lastSync, setLastSync] = useState<Date | null>(null);
   const [connected, setConnected] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus>({});
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -95,9 +96,8 @@ export default function Home() {
         setHistory(Array.isArray(historyPayload) ? historyPayload : []);
         setStatus(nextStatus);
         setConnected(true);
-        setLastSync(new Date());
       } catch {
-        // Keep the last known readings while the Pi API is unavailable.
+        // Keep the last known readings while the database is unavailable.
         setConnected(false);
       }
     };
@@ -106,5 +106,5 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, []);
   const time = (date: Date | null) => date ? date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "--:--";
-  return <main className="shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">◒</span><div><h1>Terrarium</h1><p>Climate Control</p></div></div><nav className="nav"><button className="active">⌂ <span>Dashboard</span></button></nav><div className="sidebar-footer"><span className="live-dot" /> {connected ? "System online" : "Pi unreachable"}<br /><small>Last sync {time(lastSync)}</small></div></aside><section className="main"><header className="topbar"><div><span className="eyebrow">Terrarium control center</span><h1>Live dashboard</h1><p>Read-only monitoring and actuator status.</p></div><time className="clock">{time(now)}<small> Local time</small></time></header><DashboardView status={status} history={history} /></section></main>;
+  return <main className="shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">◒</span><div><h1>Terrarium</h1><p>Climate Control</p></div></div><nav className="nav"><button className="active">⌂ <span>Dashboard</span></button></nav><div className="sidebar-footer"><span className="live-dot" /> {!connected ? "No cloud data" : status.stale ? "Pi offline" : "System online"}<br /><small>Last Pi update {time(status.updatedAt ? new Date(status.updatedAt * 1000) : null)}</small></div></aside><section className="main"><header className="topbar"><div><span className="eyebrow">Terrarium control center</span><h1>Live dashboard</h1><p>Read-only monitoring and actuator status.</p></div><time className="clock">{time(now)}<small> Local time</small></time></header><DashboardView status={status} history={history} /></section></main>;
 }

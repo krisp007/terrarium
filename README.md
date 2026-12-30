@@ -127,11 +127,12 @@ Zet poort 8080 daarom nooit open naar buiten (geen port forwarding).
 
 ## Next.js dashboard
 
-De app in [ui](ui) is een dashboard dat alleen leest: instellingen en actoren
-kunnen er niet mee gewijzigd worden. Draai het op een pc of andere host, niet op
-de Pi. Zie [de UI-instructies](ui/README.md).
+De app in [ui](ui) is een publiek dashboard dat alleen leest: instellingen en
+actoren kunnen er niet mee gewijzigd worden. Het draait op Azure App Service en
+leest uit Cosmos DB, waar de Pi elke 15 minuten naartoe synct. Zie
+[de UI-instructies](ui/README.md).
 
-Starten op een machine met Node.js 20+:
+Lokaal starten (Node.js 20+, na het invullen van `ui/.env.local`):
 
 ```bash
 cd ui
