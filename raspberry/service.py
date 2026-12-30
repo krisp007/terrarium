@@ -113,18 +113,25 @@ class TerrariumMQTTService:
 
     def apply_override(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Apply a UI override or re-publish the current automatic state."""
-        if payload.get("mode") == "auto":
-            result = self.controller.apply_override(payload)
-            self.controller.publish_current_state()
-            return result
         result = self.controller.apply_override(payload)
-        result["mode"] = "manual"
+        if payload.get("mode") == "auto":
+            self._publish_automatic_state(datetime.now())
+        else:
+            result["mode"] = "manual"
+        self._resync_timed_outputs()
+        self._refresh_dashboard_status()
         return result
 
     def apply_settings(self, settings: dict[str, object]) -> dict[str, str]:
         """Persisted UI settings update the live rules and current outputs."""
         self.controller.update_settings(settings)
         now = datetime.now()
+        self._publish_automatic_state(now)
+        self._resync_timed_outputs()
+        self._refresh_dashboard_status(now.timestamp())
+        return {"status": "applied"}
+
+    def _publish_automatic_state(self, now: datetime) -> None:
         current_time = now.strftime("%H:%M")
         self._publish("esp32/cmd/fans", self.controller.logic.evaluate_fan_command(climate_time=now))
         self._publish("esp32/cmd/lights", self.controller.logic.evaluate_light_command(current_time))
@@ -133,8 +140,11 @@ class TerrariumMQTTService:
             **self.controller.logic.evaluate_moxa_outputs(now=now, allow_random_rain=False),
         }
         self._publish("moxa/cmd/output", self.controller.apply_output_overrides(outputs))
-        self._refresh_dashboard_status(now.timestamp())
-        return {"status": "applied"}
+
+    def _resync_timed_outputs(self) -> None:
+        """Make the scheduler republish, because another path may have switched its outputs."""
+        self._last_scheduled_pump_outputs = dict.fromkeys(self._last_scheduled_pump_outputs)
+        self._last_timed_climate_outputs = dict.fromkeys(self._last_timed_climate_outputs)
 
     def _on_connect(self, client: Any, userdata: Any, flags: Any, rc: int) -> None:
         if rc != MQTT_SUCCESS:
@@ -236,20 +246,7 @@ class TerrariumMQTTService:
     def _start_pump_scheduler(self) -> None:
         if self._pump_scheduler_thread is not None and self._pump_scheduler_thread.is_alive():
             return
-        settings = self.controller.logic.settings
-        pump_schedule_enabled = any(
-            isinstance(settings.get(name), dict)
-            and settings[name].get("enabled") is True
-            and settings[name].get("auto_mode") is True
-            for name in ("waterfall", "orchid_dripper")
-        )
-        seasons = settings.get("seasons", {})
-        rainy = seasons.get("rainy", {}) if isinstance(seasons, dict) else {}
-        rainstorm = rainy.get("rainstorm", {}) if isinstance(rainy, dict) else {}
-        climate_timer_enabled = isinstance(rainstorm, dict) and rainstorm.get("enabled") is True
-        enabled = pump_schedule_enabled or climate_timer_enabled
-        if not enabled:
-            return
+        # Always runs: besides the schedules it ends expired manual overrides.
         self._pump_scheduler_stop.clear()
         self._pump_scheduler_thread = threading.Thread(
             target=self._pump_scheduler_loop,
@@ -261,18 +258,30 @@ class TerrariumMQTTService:
     def _pump_scheduler_loop(self) -> None:
         while not self._pump_scheduler_stop.is_set():
             try:
+                self._release_expired_overrides()
                 self._publish_scheduled_pumps()
                 self._publish_timed_climate_outputs()
             except Exception:
                 LOGGER.exception("Scheduled actuator evaluation failed")
             self._pump_scheduler_stop.wait(1)
 
+    def _release_expired_overrides(self) -> None:
+        released = self.controller.release_expired_output_overrides()
+        if released:
+            # Off first; the schedules and the next sensor reading restore automatic state.
+            self._publish("moxa/cmd/output", dict.fromkeys(released, "OFF"))
+            self._resync_timed_outputs()
+
+    def _with_overrides(self, outputs: dict[str, str]) -> dict[str, str]:
+        merged = self.controller.apply_output_overrides(outputs)
+        return {key: merged[key] for key in outputs}
+
     def _publish_scheduled_pumps(self, now: Optional[float] = None) -> None:
         moxa_online = self.status.snapshot().get("moxa", {}).get("status") == "online"
-        outputs = self.controller.logic.evaluate_scheduled_pump_outputs(
+        outputs = self._with_overrides(self.controller.logic.evaluate_scheduled_pump_outputs(
             now=now,
             moxa_online=moxa_online,
-        )
+        ))
         changed = {
             key: value
             for key, value in outputs.items()
@@ -301,6 +310,7 @@ class TerrariumMQTTService:
         else:
             outputs = {"do4": "OFF", "do5": "OFF"}
 
+        outputs = self._with_overrides(outputs)
         changed = {
             key: value
             for key, value in outputs.items()
@@ -358,12 +368,16 @@ class TerrariumMQTTService:
         elif command_alarm and command.get("reason") not in ("startup_safe_state", "moxa_status_unknown"):
             messages.append(str(command.get("reason", "Safety alarm active")))
 
+        self.status.update("control", {"overrides": self.controller.active_overrides()})
         self.status.update("climate", {
             "season": targets["season"],
             "period": targets["period"],
+            "temperature_min": targets["temperature_min"],
+            "temperature_max": targets["temperature_max"],
             "temperature_target": targets["temperature_target"],
             "aquarium_temperature_target": targets["aquarium_temperature_target"],
             "humidity_min": targets["humidity_min"],
+            "humidity_max": targets["humidity_max"],
             "humidity_target": targets["humidity_target"],
             "sensor_stale_timeout_seconds": logic.sensor_stale_timeout_seconds,
             "heartbeat_timeout_seconds": logic.heartbeat_timeout_seconds,

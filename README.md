@@ -98,7 +98,7 @@ Deze template bevat:
 - zon op / zon onder
 - seizoeninstellingen (droog / nat)
 - veiligheidsregels en actuators
-- waarden die via **Terrarium Settings** in de Next.js UI kunnen worden aangepast en direct op de Raspberry Pi worden toegepast
+- waarden die via **Terrarium Settings** op de Raspberry Pi kunnen worden aangepast en direct worden toegepast
 
 ## Status UI
 
@@ -112,15 +112,24 @@ De pagina wordt in kioskmodus gestart wanneer de Labwc-desktopsessie begint.
 De volledige machineleesbare status blijft beschikbaar op
 `http://192.168.24.166:8080/api/status`.
 
-## Next.js UI
+Dezelfde server biedt twee bedieningspagina's:
 
-De nieuwe webinterface staat in [ui](ui) en gebruikt Next.js. Tijdens
-ontwikkeling kun je deze app op een pc draaien; voor productie kan hij ook als
-systemd-service op de Pi draaien. Gebruik **Terrarium Settings** om de volledige
-configuratie aan te passen; opslaan schrijft naar `TERRARIUM_SETTINGS_FILE` op de
-Pi en past de wijzigingen direct toe. De Pi-hosting gebruikt de lokale status-
-API op `127.0.0.1:8080` en serveert de UI op poort 3000. Zie [de UI-installatie-instructies](ui/README.md)
-voor build- en servicecommando's.
+- `/settings` (**Terrarium Settings**): opslaan schrijft naar
+  `TERRARIUM_SETTINGS_FILE` en past de wijzigingen direct toe. Velden met
+  "no effect yet" worden nog niet door de regelengine gebruikt.
+- `/override` (**Actor Override**): tijdelijk handmatig aan/uit, of terug naar
+  automatisch. Water- en mistuitgangen zijn in duur begrensd (irrigatie 5 min,
+  mistmaker 30 min, warmtelamp 60 min, waterval 4 uur). Het lekalarm schakelt
+  water en warmte altijd uit en de warmtelamp blijft uit bij te hoge temperatuur.
+
+Iedereen op het thuisnetwerk kan deze pagina's gebruiken; er is geen wachtwoord.
+Zet poort 8080 daarom nooit open naar buiten (geen port forwarding).
+
+## Next.js dashboard
+
+De app in [ui](ui) is een dashboard dat alleen leest: instellingen en actoren
+kunnen er niet mee gewijzigd worden. Draai het op een pc of andere host, niet op
+de Pi. Zie [de UI-instructies](ui/README.md).
 
 Starten op een machine met Node.js 20+:
 

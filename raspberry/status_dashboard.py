@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -11,6 +13,45 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from typing import Any, Dict, Optional
+
+from .control_pages import NAV_CSS, OVERRIDE_HTML, SETTINGS_HTML, navigation
+
+
+CLOCK_PATTERN = re.compile(r"\d{2}:\d{2}")
+
+
+def validate_settings(current: Any, proposed: Any, path: str = "settings") -> None:
+    """Reject updates that drop a setting or change its type."""
+    if isinstance(current, dict):
+        if not isinstance(proposed, dict) or current.keys() - proposed.keys():
+            raise ValueError(f"{path} is incomplete")
+        for key, value in current.items():
+            validate_settings(value, proposed[key], f"{path}.{key}")
+        return
+    if isinstance(current, list):
+        if not isinstance(proposed, list):
+            raise ValueError(f"{path} must be a list")
+        for index, value in enumerate(proposed):
+            if current and not isinstance(value, type(current[0])):
+                raise ValueError(f"{path}.{index} has the wrong type")
+        return
+    if isinstance(current, bool):
+        valid = isinstance(proposed, bool)
+    elif isinstance(current, (int, float)):
+        valid = (
+            isinstance(proposed, (int, float))
+            and not isinstance(proposed, bool)
+            and math.isfinite(proposed)
+            and ("percent" not in path or 0 <= proposed <= 100)
+        )
+    elif isinstance(current, str):
+        valid = isinstance(proposed, str)
+        if valid and CLOCK_PATTERN.fullmatch(current):
+            valid = bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", proposed))
+    else:
+        valid = True
+    if not valid:
+        raise ValueError(f"{path} has an invalid value")
 
 
 class StatusStore:
@@ -125,6 +166,7 @@ class StatusStore:
         return payload
 
     def save_settings(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        validate_settings(self.settings(), payload)
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
         temporary_path = self.settings_path.with_suffix(f"{self.settings_path.suffix}.tmp")
         document = dict(payload)
@@ -408,6 +450,13 @@ window.setInterval(refresh,3000);
 </html>"""
 
 
+PAGES = {
+    "/": HTML.replace("</style>", f"{NAV_CSS}\n</style>").replace("<main>", f"<main>\n{navigation('/')}", 1),
+    "/settings": SETTINGS_HTML,
+    "/override": OVERRIDE_HTML,
+}
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     store: StatusStore
     override_callback: Any = None
@@ -433,8 +482,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif parsed_path.path == "/api/status":
             body = json.dumps(self.store.snapshot()).encode("utf-8")
             content_type = "application/json"
-        elif parsed_path.path == "/":
-            body = HTML.encode("utf-8")
+        elif parsed_path.path in PAGES:
+            body = PAGES[parsed_path.path].encode("utf-8")
             content_type = "text/html; charset=utf-8"
         else:
             self.send_error(404)
@@ -463,8 +512,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
-            except (ValueError, json.JSONDecodeError):
-                self.send_error(400, "Invalid settings payload")
+            except (ValueError, json.JSONDecodeError) as error:
+                self.send_error(400, str(error))
             except Exception:
                 self.log_error("Failed to apply terrarium settings")
                 self.send_error(500, "Could not apply terrarium settings")
@@ -491,6 +540,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path != "/api/override" or self.override_callback is None:
             self.send_error(404)
             return
+        # A JSON content type forces a CORS preflight, so other websites cannot post commands.
+        if self.headers.get_content_type() != "application/json":
+            self.send_error(415, "Content-Type must be application/json")
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -503,7 +556,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
-        except (ValueError, json.JSONDecodeError) as error:
+        except (TypeError, ValueError, json.JSONDecodeError) as error:
             self.send_error(400, str(error))
 
     def log_message(self, *_args: object) -> None:

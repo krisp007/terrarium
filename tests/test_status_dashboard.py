@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from raspberry.status_dashboard import DashboardHandler, StatusStore
@@ -116,6 +117,39 @@ class StatusDashboardTests(unittest.TestCase):
         self.assertEqual(self.applied_settings, [updated_settings])
         with open(self.settings_path, "r", encoding="utf-8") as settings_file:
             self.assertEqual(json.load(settings_file), updated_settings)
+
+    def test_settings_api_rejects_missing_or_invalid_values(self):
+        for invalid in ({}, {"schedule": {"sunrise": "25:00"}}, {"schedule": {"sunrise": 7}}):
+            request = Request(
+                f"{self.base_url}/api/settings",
+                data=json.dumps(invalid).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            with self.assertRaises(HTTPError) as context:
+                urlopen(request)
+            self.assertEqual(context.exception.code, 400)
+            context.exception.close()
+
+        self.assertEqual(self.applied_settings, [])
+        self.assertEqual(self.store.settings()["schedule"]["sunrise"], "07:00")
+
+    def test_settings_and_override_pages_are_served(self):
+        for path, endpoint in (("/settings", "/api/settings"), ("/override", "/api/override")):
+            with urlopen(f"{self.base_url}{path}") as response:
+                self.assertIn(endpoint, response.read().decode("utf-8"))
+
+    def test_override_requires_json_content_type(self):
+        received = []
+        self.server.RequestHandlerClass.override_callback = staticmethod(received.append)
+        request = Request(f"{self.base_url}/api/override", data=b'{"actor_type":"Fan","actor_name":"fan-1"}')
+
+        with self.assertRaises(HTTPError) as context:
+            urlopen(request)
+
+        self.assertEqual(context.exception.code, 415)
+        context.exception.close()
+        self.assertEqual(received, [])
 
 
 if __name__ == "__main__":

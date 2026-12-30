@@ -1,6 +1,7 @@
 import json
 import unittest
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 from raspberry.mqtt_controller import TerrariumMQTTController
 from raspberry.service import MOXA_READ_TOPIC, SUBSCRIPTIONS, TerrariumMQTTService
@@ -681,6 +682,64 @@ class TerrariumLogicTests(unittest.TestCase):
         })
         self.assertEqual(published[-1][0], "moxa/cmd/output")
         self.assertEqual(published[-1][1]["do10"], "ON")
+
+    def test_leak_alarm_cancels_and_blocks_manual_water_overrides(self):
+        controller = TerrariumMQTTController(broker="example.local")
+        published = []
+        controller.publish = lambda topic, payload: published.append((topic, payload))
+        pump = {"actor_type": "Pump", "actor_name": "irrigation", "mode": "manual", "state": True}
+        controller.apply_override(pump)
+
+        controller.handle_message("moxa/status", json.dumps({"di2": True}))
+
+        self.assertEqual(published[-1][1]["do4"], "OFF")
+        self.assertEqual(controller.active_overrides(), {})
+        with self.assertRaises(ValueError):
+            controller.apply_override(pump)
+
+    def test_manual_output_override_is_capped_and_released_after_expiry(self):
+        controller = TerrariumMQTTController(broker="example.local")
+        controller.publish = lambda topic, payload: None
+        with patch("raspberry.mqtt_controller.time.time", return_value=1000.0):
+            result = controller.apply_override({
+                "actor_type": "Pump",
+                "actor_name": "irrigation",
+                "state": True,
+                "duration_minutes": 240,
+            })
+
+        self.assertEqual(result["expires_at"], 1300.0)
+        with patch("raspberry.mqtt_controller.time.time", return_value=1301.0):
+            self.assertEqual(controller.release_expired_output_overrides(), ["do4"])
+
+    def test_scheduler_keeps_manual_override_over_automatic_output(self):
+        class FakeClient:
+            def __init__(self):
+                self.published = []
+
+            def publish(self, topic, payload):
+                self.published.append((topic, payload))
+                return type("PublishResult", (), {"rc": 0})()
+
+            def disconnect(self):
+                return None
+
+        client = FakeClient()
+        service = TerrariumMQTTService("example.local", client_factory=lambda: client)
+        service.apply_override({
+            "actor_type": "Pump",
+            "actor_name": "waterfall",
+            "mode": "manual",
+            "state": True,
+            "duration_minutes": 30,
+        })
+        client.published.clear()
+
+        service._publish_scheduled_pumps()
+
+        commands = [json.loads(payload) for topic, payload in client.published if topic == "moxa/cmd/output"]
+        self.assertEqual(commands[-1]["do10"], "ON")
+        service.stop()
 
     def test_rainforest_transition_steps(self):
         logic = TerrariumLogic()

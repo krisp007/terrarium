@@ -10,6 +10,17 @@ from typing import Any, Dict, Optional
 from .terrarium_logic import TerrariumLogic
 
 
+# Outputs that must stay off while the leak input is active.
+LEAK_INTERLOCKED_OUTPUTS = ("do4", "do5", "do6", "do10", "do11", "do12", "do15")
+# Upper limit per manual Moxa override, so a forgotten switch cannot flood or overheat.
+MAX_OVERRIDE_MINUTES = {"do4": 5.0, "do5": 30.0, "do6": 60.0, "do10": 240.0}
+OUTPUT_ACTORS = {"do4": "irrigation", "do5": "mistmaker", "do6": "heat-lamp", "do10": "waterfall"}
+CHANNEL_ACTORS = {
+    "Fan": {f"fan-{number}" for number in range(1, 7)},
+    "LED": {f"led-{number}" for number in range(1, 5)},
+}
+
+
 class TerrariumMQTTController:
     """Bridge MQTT topics with the terrarium logic rules."""
 
@@ -56,24 +67,71 @@ class TerrariumMQTTController:
         self.publish("moxa/cmd/output", self.apply_output_overrides(safe_outputs))
 
     def apply_output_overrides(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Merge active manual Moxa outputs while allowing them to expire."""
+        """Merge active manual Moxa outputs, with safety interlocks taking priority."""
         result = dict(payload)
         now = time.time()
+        leak = self._leak_active()
         for output, override in list(self.manual_output_overrides.items()):
+            if leak and output in LEAK_INTERLOCKED_OUTPUTS:
+                self.manual_output_overrides.pop(output, None)
+                result[output] = "OFF"
+                continue
             expires_at = override.get("expires_at")
             if expires_at is not None and now >= float(expires_at):
-                self.manual_output_overrides.pop(output, None)
                 continue
-            result[output] = override["state"]
+            result[output] = "OFF" if output == "do6" and self._too_hot() else override["state"]
         if self.manual_output_overrides:
             result["mode"] = "manual"
             result["overrides"] = {name: item.get("expires_at") for name, item in self.manual_output_overrides.items()}
         return result
 
+    def release_expired_output_overrides(self) -> list[str]:
+        """Drop expired Moxa overrides and return the outputs that need switching back."""
+        now = time.time()
+        released = []
+        for output, override in list(self.manual_output_overrides.items()):
+            expires_at = override.get("expires_at")
+            if expires_at is not None and now >= float(expires_at):
+                self.manual_output_overrides.pop(output, None)
+                released.append(output)
+        return released
+
+    def active_overrides(self) -> Dict[str, Dict[str, object]]:
+        """Return every unexpired manual override keyed by UI actor name."""
+        now = time.time()
+        entries = [
+            (f"fan-{name[3:]}", {"level": item["level"]}, item.get("expires_at"))
+            for name, item in list(self.logic.manual_fan_overrides.items())
+        ] + [
+            (f"led-{name[3:]}", {"level": item["brightness"]}, item.get("expires_at"))
+            for name, item in list(self.logic.manual_led_overrides.items())
+        ] + [
+            (OUTPUT_ACTORS.get(output, output), {"state": item["state"]}, item.get("expires_at"))
+            for output, item in list(self.manual_output_overrides.items())
+        ]
+        return {
+            actor: {**values, "expires_at": expires_at}
+            for actor, values, expires_at in entries
+            if expires_at is None or now < float(expires_at)
+        }
+
+    def _leak_active(self) -> bool:
+        state = self.logic.moxa_state or {}
+        return state.get("di2") is True or state.get("alarm") is True
+
+    def _too_hot(self) -> bool:
+        return self.logic.evaluate_heater_command()["reason"] == "temperature_too_high"
+
     def apply_override(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Publish one manual actor command while keeping its transport explicit."""
         actor_type = str(payload.get("actor_type", ""))
         actor_name = str(payload.get("actor_name", ""))
+        if actor_type in CHANNEL_ACTORS:
+            known_actor = actor_name in CHANNEL_ACTORS[actor_type]
+        else:
+            known_actor = self._output_for_actor(actor_type, actor_name) is not None
+        if not known_actor:
+            raise ValueError("unknown actor")
         if payload.get("mode") == "auto":
             channel = actor_name.rsplit("-", 1)[-1]
             if actor_type == "Fan":
@@ -111,12 +169,21 @@ class TerrariumMQTTController:
             self.publish("esp32/cmd/lights", {"mode": "manual", **light_command})
             self.publish("moxa/cmd/output", self.logic.evaluate_moxa_light_outputs(datetime.now().strftime("%H:%M")))
         else:
-            outputs: Dict[str, Any] = {"mode": "manual", "state": "ON" if state else "OFF", "reason": "ui_override"}
             output = self._output_for_actor(actor_type, actor_name)
-            if isinstance(output, str):
-                outputs[output] = "ON" if state else "OFF"
-                expires_at = time.time() + max(0.0, float(payload.get("duration_minutes", 0))) * 60
-                self.manual_output_overrides[output] = {"state": outputs[output], "expires_at": expires_at}
+            if state and self._leak_active():
+                raise ValueError("leak alarm active, output stays off")
+            if state and output == "do6" and self._too_hot():
+                raise ValueError("temperature too high, heat lamp stays off")
+            outputs: Dict[str, Any] = {
+                "mode": "manual",
+                "state": "ON" if state else "OFF",
+                "reason": "ui_override",
+                output: "ON" if state else "OFF",
+            }
+            limit = MAX_OVERRIDE_MINUTES[output]
+            requested = float(payload.get("duration_minutes") or limit)
+            minutes = min(requested, limit) if requested > 0 else limit
+            self.manual_output_overrides[output] = {"state": outputs[output], "expires_at": time.time() + minutes * 60}
             self.publish("moxa/cmd/output", outputs)
 
         expiry = None
@@ -134,8 +201,7 @@ class TerrariumMQTTController:
         return {
             "Heat Lamp": "do6",
             "Mist Maker": "do5",
-            "Atomizer": "do5",
-            "Pump": {"fill-mist": "do4", "fill-irrigation": "do5", "waterfall": "do10", "irrigation": "do4"}.get(actor_name),
+            "Pump": {"waterfall": "do10", "irrigation": "do4"}.get(actor_name),
         }.get(actor_type)
 
     def handle_message(self, topic: str, payload: str) -> Dict[str, Any]:

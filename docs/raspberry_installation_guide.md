@@ -343,14 +343,13 @@ start in kioskmodus wanneer de Labwc-desktopsessie start. De volledige JSON-
 status blijft beschikbaar via
 `http://192.168.24.166:8080/api/status`.
 
-### Next.js UI hosten op de Pi
+### Instellingen en handmatige bediening
 
-De productie-UI kan naast de regelengine als aparte Node.js-service draaien.
-Installeer Node.js 20+, bouw de standalone-app op de Pi en activeer de
-systemd-unit volgens [ui/README.md](../ui/README.md). De UI is daarna bereikbaar
-op `http://192.168.24.166:3000`; de Next.js-API gebruikt intern de Pi-controller
-op `127.0.0.1:8080`. De eerste build belast de Pi tijdelijk meer dan het
-normale draaien.
+Vanaf andere toestellen op het thuisnetwerk zijn
+`http://<pi-ip>:8080/settings` (Terrarium Settings) en
+`http://<pi-ip>:8080/override` (Actor Override) beschikbaar. Er is geen
+wachtwoord: zet poort 8080 niet open naar buiten. Op de Pi is geen Node.js nodig;
+het [Next.js-dashboard](../ui/README.md) draait elders en leest alleen.
 
 De meet- en commandogeschiedenis wordt lokaal opgeslagen in:
 
@@ -379,7 +378,7 @@ gemiste schakelmomenten achteraf uit te voeren.
 
 De klimaatinstellingen worden bij het starten geladen uit
 `TERRARIUM_SETTINGS_FILE` (standaard `terrarium_settings_template.json`). De
-Terrarium Settings-UI kan dit bestand op de Pi aanpassen en wijzigingen direct
+pagina Terrarium Settings kan dit bestand op de Pi aanpassen en wijzigingen direct
 aan de draaiende regelengine doorgeven.
 
 ```bash
